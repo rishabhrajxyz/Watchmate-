@@ -1,0 +1,94 @@
+name: Build and Publish Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Prepare .env for Secrets Gradle Plugin
+        env:
+          AGORA_APP_ID: ${{ secrets.AGORA_APP_ID }}
+          AGORA_TEMP_TOKEN: ${{ secrets.AGORA_TEMP_TOKEN }}
+        run: |
+          {
+            echo "AGORA_APP_ID=${AGORA_APP_ID:-YOUR_AGORA_APP_ID}"
+            echo "AGORA_TEMP_TOKEN=${AGORA_TEMP_TOKEN:-OPTIONAL_AGORA_TEMP_TOKEN}"
+          } > .env
+
+      - name: Restore debug.keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Verify and Prepare Debug APK
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk WatchMate-debug.apk
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchMate-debug-apk
+          path: WatchMate-debug.apk
+          retention-days: 30
+
+      - name: Publish Debug APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-debug-apk >/dev/null 2>&1; then
+            gh release upload latest-debug-apk WatchMate-debug.apk --clobber
+          else
+            gh release create latest-debug-apk WatchMate-debug.apk \
+              --target "${{ github.sha }}" \
+              --title "WatchMate Debug APK (Latest)" \
+              --notes "Automatically built debug APK from commit ${{ github.sha }}."
+          fi

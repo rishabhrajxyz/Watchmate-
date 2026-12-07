@@ -1,0 +1,293 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function isValidMemberList(listVal) {
+      return listVal is list &&
+             listVal.size() >= 1 &&
+             listVal.size() <= 20 &&
+             listVal[0] is string &&
+             listVal[0].size() >= 1 &&
+             listVal[0].size() <= 128;
+    }
+
+    function isRoomMemberByParent(roomCode) {
+      return exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+             (request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids);
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+
+    function isValidWatchRoom(data) {
+      return data.keys().hasAll([
+               'roomCode', 'title', 'hostUid', 'hostName', 'allowAllControl',
+               'memberUids', 'playing', 'positionSec', 'mediaUrl',
+               'lastActionByUid', 'lastActionByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'roomCode', 'title', 'hostUid', 'hostName', 'allowAllControl',
+               'memberUids', 'playing', 'positionSec', 'mediaUrl',
+               'lastActionByUid', 'lastActionByName', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidRoomCode(data.roomCode) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             isValidId(data.hostUid) &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+             data.allowAllControl is bool &&
+             isValidMemberList(data.memberUids) &&
+             (data.hostUid in data.memberUids) &&
+             data.playing is bool &&
+             data.positionSec is number && data.positionSec >= 0 && data.positionSec <= 86400 &&
+             data.mediaUrl is string && data.mediaUrl.size() >= 8 && data.mediaUrl.size() <= 500 &&
+             data.mediaUrl.matches('^https://.*') &&
+             isValidId(data.lastActionByUid) &&
+             data.lastActionByName is string && data.lastActionByName.size() >= 1 && data.lastActionByName.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidParticipant(data) {
+      return data.keys().hasAll([
+               'uid', 'roomCode', 'displayName', 'micMuted', 'cameraEnabled',
+               'agoraUid', 'memberUids', 'joinedAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'roomCode', 'displayName', 'micMuted', 'cameraEnabled',
+               'agoraUid', 'memberUids', 'joinedAt', 'updatedAt'
+             ]) &&
+             isValidId(data.uid) &&
+             isValidRoomCode(data.roomCode) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.micMuted is bool &&
+             data.cameraEnabled is bool &&
+             data.agoraUid is int && data.agoraUid >= 0 && data.agoraUid <= 2147483647 &&
+             isValidMemberList(data.memberUids) &&
+             (data.uid in data.memberUids) &&
+             data.joinedAt is timestamp && data.joinedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+               'roomCode', 'senderUid', 'senderName', 'text', 'memberUids', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'roomCode', 'senderUid', 'senderName', 'text', 'memberUids', 'createdAt'
+             ]) &&
+             isValidRoomCode(data.roomCode) &&
+             isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             isValidMemberList(data.memberUids) &&
+             (data.senderUid in data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidEmojiReaction(data) {
+      return data.keys().hasAll([
+               'roomCode', 'senderUid', 'senderName', 'emoji', 'memberUids', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'roomCode', 'senderUid', 'senderName', 'emoji', 'memberUids', 'createdAt'
+             ]) &&
+             isValidRoomCode(data.roomCode) &&
+             isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.emoji is string && data.emoji in ['😂', '😱', '❤️', '🔥', '😭', '👏'] &&
+             isValidMemberList(data.memberUids) &&
+             (data.senderUid in data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection: /rooms/{roomCode} ---
+
+    match /rooms/{roomCode} {
+      // Exact 6-digit private room code lookup for authenticated users joining or observing a room
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+
+      // Query Enforcer: only list rooms where the caller is a member
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      // Create: caller becomes the immutable host and sole initial member
+      allow create: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidWatchRoom(incoming()) &&
+                       incoming().roomCode == roomCode &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().lastActionByUid == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid;
+
+      // Action-Based Updates with validation helper wrapping all branches
+      allow update: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidWatchRoom(incoming()) &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Join or rejoin room (add self to memberUids) or leave room (non-host removes self)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && (
+                             // Join: not yet a member -> adds self only (+1)
+                             (!(request.auth.uid in existing().memberUids) &&
+                              (request.auth.uid in incoming().memberUids) &&
+                              incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                              incoming().memberUids.hasAll(existing().memberUids)) ||
+                             // Idempotent rejoin: already a member -> membership unchanged
+                             ((request.auth.uid in existing().memberUids) &&
+                              incoming().memberUids == existing().memberUids) ||
+                             // Leave: non-host member removes self only (-1)
+                             (request.auth.uid != existing().hostUid &&
+                              (request.auth.uid in existing().memberUids) &&
+                              !(request.auth.uid in incoming().memberUids) &&
+                              incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                              existing().memberUids.hasAll(incoming().memberUids))
+                           )
+                         ) ||
+                         // Action 2: Playback sync update (host always allowed; members allowed when allowAllControl == true)
+                         (
+                           ((existing().hostUid == request.auth.uid) ||
+                            (existing().allowAllControl == true && (request.auth.uid in existing().memberUids))) &&
+                           incoming().lastActionByUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'playing', 'positionSec', 'mediaUrl',
+                             'lastActionByUid', 'lastActionByName', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Host settings update (toggle allowAllControl or rename room)
+                         (
+                           existing().hostUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'allowAllControl', 'title', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      // Delete: host only
+      allow delete: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       existing().hostUid == request.auth.uid;
+
+      // --- Subcollection: /rooms/{roomCode}/participants/{participantUid} ---
+
+      match /participants/{participantUid} {
+        allow get: if isSignedIn() &&
+                      isValidRoomCode(roomCode) &&
+                      isValidId(participantUid) &&
+                      (request.auth.uid in existing().memberUids);
+
+        // Query Enforcer: denormalized memberUids avoids get() inside list
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(participantUid) &&
+                         participantUid == request.auth.uid &&
+                         isValidParticipant(incoming()) &&
+                         incoming().uid == request.auth.uid &&
+                         incoming().roomCode == roomCode &&
+                         isRoomMemberByParent(roomCode);
+
+        allow update: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(participantUid) &&
+                         participantUid == request.auth.uid &&
+                         isValidParticipant(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().roomCode == existing().roomCode &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'micMuted', 'cameraEnabled', 'agoraUid', 'memberUids', 'updatedAt'
+                         ]) &&
+                         isRoomMemberByParent(roomCode);
+
+        allow delete: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(participantUid) &&
+                         participantUid == request.auth.uid;
+      }
+
+      // --- Subcollection: /rooms/{roomCode}/messages/{messageId} ---
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() &&
+                      isValidRoomCode(roomCode) &&
+                      isValidId(messageId) &&
+                      (request.auth.uid in existing().memberUids);
+
+        // Query Enforcer: denormalized memberUids avoids get() inside list
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(messageId) &&
+                         isValidChatMessage(incoming()) &&
+                         incoming().roomCode == roomCode &&
+                         incoming().senderUid == request.auth.uid &&
+                         isRoomMemberByParent(roomCode);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(messageId) &&
+                         existing().senderUid == request.auth.uid;
+      }
+
+      // --- Subcollection: /rooms/{roomCode}/reactions/{reactionId} ---
+
+      match /reactions/{reactionId} {
+        allow get: if isSignedIn() &&
+                      isValidRoomCode(roomCode) &&
+                      isValidId(reactionId) &&
+                      (request.auth.uid in existing().memberUids);
+
+        // Query Enforcer: denormalized memberUids avoids get() inside list
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(reactionId) &&
+                         isValidEmojiReaction(incoming()) &&
+                         incoming().roomCode == roomCode &&
+                         incoming().senderUid == request.auth.uid &&
+                         isRoomMemberByParent(roomCode);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(reactionId) &&
+                         existing().senderUid == request.auth.uid;
+      }
+    }
+  }
+}

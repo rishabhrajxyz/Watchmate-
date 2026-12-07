@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "WatchRoom": {
+      "title": "WatchRoom",
+      "description": "A synchronized Netflix watch-party room identified by a 6-digit room code.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-digit numeric watch-party room code matching the document ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title for the watch-party room (1-80 characters)."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room host (immutable after creation)."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of the room host (1-60 characters)."
+        },
+        "allowAllControl": {
+          "type": "boolean",
+          "description": "When false (default), only the host can sync playback; when true, all room members can control play/pause/seek."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (max 20) of authenticated user UIDs currently participating in the room."
+        },
+        "playing": {
+          "type": "boolean",
+          "description": "Current synchronized playback state (true = playing, false = paused)."
+        },
+        "positionSec": {
+          "type": "number",
+          "description": "Current synchronized playback timestamp in seconds (0 to 86400)."
+        },
+        "mediaUrl": {
+          "type": "string",
+          "description": "Current Netflix URL loaded in the room WebView."
+        },
+        "lastActionByUid": {
+          "type": "string",
+          "description": "UID of the participant who triggered the latest playback sync update."
+        },
+        "lastActionByName": {
+          "type": "string",
+          "description": "Display name of the participant who triggered the latest playback sync update."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last room or playback update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "roomCode",
+        "title",
+        "hostUid",
+        "hostName",
+        "allowAllControl",
+        "memberUids",
+        "playing",
+        "positionSec",
+        "mediaUrl",
+        "lastActionByUid",
+        "lastActionByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomParticipant": {
+      "title": "RoomParticipant",
+      "description": "Active video call presence and media toggle state for a room member.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated user UID matching the document ID."
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "6-digit parent room code."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Participant display name (1-60 characters)."
+        },
+        "micMuted": {
+          "type": "boolean",
+          "description": "Whether the participant microphone is muted."
+        },
+        "cameraEnabled": {
+          "type": "boolean",
+          "description": "Whether the participant camera is turned on."
+        },
+        "agoraUid": {
+          "type": "integer",
+          "description": "Deterministic positive Agora RTC numeric UID for this participant."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized room member UIDs (max 20) for zero-trust list authorization."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the participant joined (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest participant status update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "uid",
+        "roomCode",
+        "displayName",
+        "micMuted",
+        "cameraEnabled",
+        "agoraUid",
+        "memberUids",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A live chat message sent inside a watch-party room.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-digit parent room code."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated UID of the message author."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the message author (1-60 characters)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Chat message body (1-500 characters)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized room member UIDs (max 20) for zero-trust list authorization."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was sent (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "roomCode",
+        "senderUid",
+        "senderName",
+        "text",
+        "memberUids",
+        "createdAt"
+      ]
+    },
+    "EmojiReaction": {
+      "title": "EmojiReaction",
+      "description": "An ephemeral live scene emoji reaction broadcast to everyone in the room.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-digit parent room code."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated UID of the user who triggered the reaction."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender (1-60 characters)."
+        },
+        "emoji": {
+          "type": "string",
+          "enum": ["😂", "😱", "❤️", "🔥", "😭", "👏"],
+          "description": "Scene reaction emoji character."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized room member UIDs (max 20) for zero-trust list authorization."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reaction was triggered (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "roomCode",
+        "senderUid",
+        "senderName",
+        "emoji",
+        "memberUids",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/WatchRoom" },
+      "description": "Private watch-party rooms holding synchronized playback state and host control settings."
+    },
+    "/rooms/{roomCode}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/RoomParticipant" },
+      "description": "Live participant call presence, mute/camera flags, and Agora numeric UIDs."
+    },
+    "/rooms/{roomCode}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages scoped to a watch-party room."
+    },
+    "/rooms/{roomCode}/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/EmojiReaction" },
+      "description": "Real-time floating emoji reaction bursts scoped to a watch-party room."
+    }
+  }
+}

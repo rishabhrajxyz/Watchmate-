@@ -1,0 +1,6 @@
+{
+  "name": "WatchMate",
+  "description": "Standalone Android watch-party app with DRM desktop-mode Netflix WebView, real-time playback sync, draggable Agora video calls, live chat, and floating emoji reactions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
