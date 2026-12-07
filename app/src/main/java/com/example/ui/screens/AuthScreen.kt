@@ -71,17 +71,22 @@ import com.example.ui.theme.RubyPulse
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialErrorMessage: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingAutoSignIn by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isCheckingAutoSignIn by remember { mutableStateOf(initialErrorMessage == null) }
+    var errorMessage by remember(initialErrorMessage) { mutableStateOf(initialErrorMessage) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(initialErrorMessage) {
+        if (initialErrorMessage != null) {
+            isCheckingAutoSignIn = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,

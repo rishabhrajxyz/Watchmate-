@@ -44,6 +44,7 @@ import com.example.ui.theme.WatchMateTheme
 import com.example.viewmodel.LobbyViewModel
 import com.example.viewmodel.WatchRoomViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -162,25 +163,43 @@ fun WatchMateAppContent(
     onWatchRoomActiveChanged: (Boolean) -> Unit,
     onEnterPipRequested: () -> Unit
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val firebaseAuth = remember(context) {
+        runCatching {
+            val app = FirebaseApp.getApps(context).firstOrNull()
+                ?: FirebaseApp.initializeApp(context)
+            if (app != null) Firebase.auth else null
+        }.getOrNull()
+    }
 
-    DisposableEffect(Unit) {
+    if (firebaseAuth == null) {
+        LaunchedEffect(Unit) { onWatchRoomActiveChanged(false) }
+        AuthScreen(
+            onAuthSuccess = {},
+            initialErrorMessage = "Firebase config (google-services.json) is missing in this build. Add the GOOGLE_SERVICES_JSON GitHub Secret and rebuild to enable Google Sign-In.",
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+
+    var currentUser by remember(firebaseAuth) { mutableStateOf(firebaseAuth.currentUser) }
+
+    DisposableEffect(firebaseAuth) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        firebaseAuth.addAuthStateListener(listener)
+        onDispose { firebaseAuth.removeAuthStateListener(listener) }
     }
 
     if (currentUser == null) {
         LaunchedEffect(Unit) { onWatchRoomActiveChanged(false) }
         AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            onAuthSuccess = { currentUser = firebaseAuth.currentUser },
             modifier = Modifier.fillMaxSize()
         )
     } else {
         val uid = currentUser!!.uid
-        val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val credentialManager = remember(context) { CredentialManager.create(context) }
 
